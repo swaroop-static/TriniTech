@@ -286,6 +286,24 @@ def _load_plan(row) -> dict:
     return {**dict(row), "plan_text": crypto.decrypt(row["plan_text"])}
 
 
+def _recent_entries_for_memory(conn, student_id: str, before_created_at: str, limit: int = 2) -> list[dict]:
+    """Up to `limit` of this student's own entries strictly before
+    before_created_at, for the AI reflection's light callback continuity.
+    Crisis-flagged entries are deliberately excluded -- a casual callback to
+    something flagged as possible distress ("last time you said you wanted to
+    die, how'd that go?") is exactly the wrong tone for a callback feature."""
+    rows = conn.execute(
+        """SELECT entry_text, created_at FROM journal_entries
+           WHERE student_id = ? AND created_at < ? AND crisis_flag = 0
+           ORDER BY created_at DESC LIMIT ?""",
+        (student_id, before_created_at, limit),
+    ).fetchall()
+    return [
+        {"created_at": r["created_at"], "entry_text": crypto.decrypt(r["entry_text"])[:400]}
+        for r in rows
+    ]
+
+
 # A student journaling regularly over a semester, or a clinician's caseload
 # history, would otherwise load every entry on every page view forever --
 # fine at a handful of entries, not fine months in. Page size is
@@ -422,6 +440,7 @@ def student_journal_entry(
 
     crisis = ai.looks_crisis(entry_text)
     entry_id = str(uuid.uuid4())
+    created_at = now_iso()
 
     # Save the entry first, AI call second: an AI failure (timeout, bad model
     # name, Anthropic outage) must never lose a student's journal entry.
@@ -429,7 +448,7 @@ def student_journal_entry(
         """INSERT INTO journal_entries
            (id, student_id, persona, intensity, entry_text, ai_reflection, crisis_flag, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (entry_id, student_id, persona, intensity, crypto.encrypt(entry_text), None, int(crisis), now_iso()),
+        (entry_id, student_id, persona, intensity, crypto.encrypt(entry_text), None, int(crisis), created_at),
     )
     conn.commit()
     conn.close()
@@ -443,8 +462,17 @@ def student_journal_entry(
             student["clinician_email"], student["assigned_clinician_id"], student_id,
         )
 
+    # Skip memory context entirely on a crisis-flagged entry -- the reflection
+    # should stay fully present-focused on the escalation, not pulled toward
+    # a casual callback to something unrelated from last week.
+    prior_entries = None
+    if not crisis:
+        mem_conn = db.get_conn()
+        prior_entries = _recent_entries_for_memory(mem_conn, student_id, created_at)
+        mem_conn.close()
+
     try:
-        reflection = ai.reflect_on_entry(persona, intensity, entry_text, crisis)
+        reflection = ai.reflect_on_entry(persona, intensity, entry_text, crisis, prior_entries=prior_entries)
     except Exception:
         reflection = "Reflection unavailable right now. Your entry was saved; try reopening it in a moment."
 
@@ -494,8 +522,15 @@ def another_perspective(request: Request, entry_id: str, persona: str = Form(...
         return RedirectResponse("/student/journal", status_code=303)
 
     entry_text = crypto.decrypt(entry["entry_text"])
+    entry_crisis = bool(entry["crisis_flag"])
+    prior_entries = None
+    if not entry_crisis:
+        mem_conn = db.get_conn()
+        prior_entries = _recent_entries_for_memory(mem_conn, student_id, entry["created_at"])
+        mem_conn.close()
+
     try:
-        text = ai.reflect_on_entry(persona, entry["intensity"], entry_text, bool(entry["crisis_flag"]))
+        text = ai.reflect_on_entry(persona, entry["intensity"], entry_text, entry_crisis, prior_entries=prior_entries)
     except Exception:
         text = "Reflection unavailable right now. Please try again in a moment."
 

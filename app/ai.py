@@ -229,7 +229,18 @@ def _complete(prompt: str, max_tokens: int) -> str:
     return _groq_complete_with_retry(prompt, max_tokens)
 
 
-def reflect_on_entry(persona_key: str, intensity_key: str, entry_text: str, crisis: bool) -> str:
+def reflect_on_entry(
+    persona_key: str,
+    intensity_key: str,
+    entry_text: str,
+    crisis: bool,
+    prior_entries: list[dict] | None = None,
+) -> str:
+    """prior_entries, if given: this student's own recent earlier entries
+    (oldest-first not required), each {"created_at": str, "entry_text": str},
+    for light callback continuity. Caller is responsible for excluding the
+    current entry and any crisis-flagged entry -- this function doesn't
+    re-check that, it just renders what it's given."""
     if _provider() is None:
         return (
             "[AI unavailable: set ANTHROPIC_API_KEY (or GROQ_API_KEY for a free-tier "
@@ -285,6 +296,15 @@ def reflect_on_entry(persona_key: str, intensity_key: str, entry_text: str, cris
         entry_text,
         '"""',
     ])
+
+    if prior_entries:
+        prompt += "\n" + "\n".join([
+            "",
+            "For light context only -- a couple of this same person's recent earlier "
+            "entries. Only bring one up if it genuinely connects to what they're saying "
+            "now; most replies shouldn't reference any of this at all, and never force "
+            "a callback that doesn't fit:",
+        ] + [f'- [{pe["created_at"][:10]}] {pe["entry_text"]}' for pe in prior_entries])
 
     text = _complete(prompt, max_tokens=400)
     _record_ai_call("reflection")

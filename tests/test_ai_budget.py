@@ -37,3 +37,25 @@ def test_reflect_on_entry_degrades_gracefully_once_budget_exceeded(monkeypatch):
     _insert_usage_rows(1)
     text = ai.reflect_on_entry("admiral", "listen", "a normal entry", False)
     assert "usage cap" in text.lower()
+
+
+def test_reflect_on_entry_includes_prior_entries_in_prompt(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-not-actually-called")
+    captured = {}
+    monkeypatch.setattr(ai, "_complete", lambda prompt, max_tokens: captured.setdefault("prompt", prompt) or "ok")
+
+    prior = [{"created_at": "2026-01-01T00:00:00+00:00", "entry_text": "missed the bus again"}]
+    ai.reflect_on_entry("comma", "talk", "today was fine", False, prior_entries=prior)
+
+    assert "missed the bus again" in captured["prompt"]
+    assert "2026-01-01" in captured["prompt"]
+
+
+def test_reflect_on_entry_with_no_prior_entries_omits_memory_block(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-not-actually-called")
+    captured = {}
+    monkeypatch.setattr(ai, "_complete", lambda prompt, max_tokens: captured.setdefault("prompt", prompt) or "ok")
+
+    ai.reflect_on_entry("comma", "talk", "today was fine", False, prior_entries=None)
+
+    assert "recent earlier entries" not in captured["prompt"]
