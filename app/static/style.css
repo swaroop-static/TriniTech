@@ -70,6 +70,19 @@ legend.field-label{padding:0;}
 
 .mood-trend svg{display:block; max-width:100%; margin-top:6px;}
 
+.breathing-panel{text-align:center; margin-top:14px; padding-top:14px; border-top:1px dashed var(--line);}
+.breathing-circle{
+  width:120px; height:120px; margin:16px auto; border-radius:50%;
+  background:var(--accent-soft); border:2px solid var(--accent);
+  transition:transform 4s ease-in-out;
+}
+.breathing-circle.is-inhale{transform:scale(1.35);}
+.breathing-circle.is-exhale{transform:scale(1);}
+@media (prefers-reduced-motion: reduce){
+  .breathing-circle{transition:none;}
+}
+.breathing-label{font-weight:600; margin-bottom:8px;}
+
 .inline-form{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;}
 .inline-form select{width:auto;}
 

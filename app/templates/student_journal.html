@@ -60,6 +60,15 @@
   <div class="safety-banner">
     This is a pilot build. If you're in immediate danger, call 999. Samaritans: 116 123, free, any time.
   </div>
+
+  <button type="button" id="breathing-toggle" class="btn btn-ghost small" style="margin-top:14px;">
+    &#127811; Not ready to write? Take a breathing break
+  </button>
+  <div id="breathing-panel" class="breathing-panel" hidden>
+    <div class="breathing-circle" id="breathing-circle"></div>
+    <div class="breathing-label" id="breathing-label">Breathe in...</div>
+    <button type="button" class="btn btn-ghost small" id="breathing-close">Close</button>
+  </div>
 </div>
 
 <h2 style="margin-top:32px;">Your entries</h2>
@@ -136,4 +145,7 @@
 {% endfor %}
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/voice.js" defer></script>{% endblock %}
+{% block scripts %}
+<script src="/static/voice.js" defer></script>
+<script src="/static/breathing.js" defer></script>
+{% endblock %}
