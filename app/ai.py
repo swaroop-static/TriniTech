@@ -13,7 +13,13 @@ MODEL = "claude-sonnet-5-5"
 # Free-tier fallback for pilot/demo use when there's no Anthropic budget --
 # same prompts and personas, routed through Groq's OpenAI-compatible API
 # instead. Only used when ANTHROPIC_API_KEY isn't set; see _provider() below.
-GROQ_MODEL = os.environ.get("SIKE_GROQ_MODEL", "llama-3.3-70b-versatile")
+# gpt-oss models do internal chain-of-thought "reasoning" before the visible
+# reply, billed against the same max_tokens budget -- without reasoning_effort
+# pinned low, a short reply can get crowded out entirely (empty content,
+# finish_reason="length") by reasoning tokens alone. Confirmed against the
+# live Groq API before shipping, not assumed from docs.
+GROQ_MODEL = os.environ.get("SIKE_GROQ_MODEL", "openai/gpt-oss-120b")
+_GROQ_REASONING_EFFORT = "low"
 _GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # A cost guardrail, not a quality one: a pilot with a real API key and no cap
@@ -65,17 +71,21 @@ def _create_with_retry(client: anthropic.Anthropic, **kwargs):
 
 
 def _groq_complete_with_retry(prompt: str, max_tokens: int) -> str:
+    payload = {
+        "model": GROQ_MODEL,
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if GROQ_MODEL.startswith("openai/gpt-oss"):
+        payload["reasoning_effort"] = _GROQ_REASONING_EFFORT
+
     last_exc = None
     for attempt in range(_MAX_RETRIES):
         try:
             resp = httpx.post(
                 _GROQ_URL,
                 headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
-                json={
-                    "model": GROQ_MODEL,
-                    "max_tokens": max_tokens,
-                    "messages": [{"role": "user", "content": prompt}],
-                },
+                json=payload,
                 timeout=30.0,
             )
         except httpx.TransportError as exc:
