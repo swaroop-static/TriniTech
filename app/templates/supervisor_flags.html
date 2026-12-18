@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Flags &middot; Sike{% endblock %}
+{% block nav %}<a href="/supervisor/usage">Usage</a> <a href="/clinician/logout">Log out</a>{% endblock %}
+{% block content %}
+<h1>Possible-distress flags, all clinicians</h1>
+<p class="muted">
+  Scoped to crisis flags and who's assigned, not raw journal entries -- a
+  supervisor's view here is "has this been picked up", not another
+  clinician's caseload.
+</p>
+{% for row in rows %}
+<div class="entry-card flagged">
+  <div class="meta">
+    <strong>{{ row['student_name'] }}</strong> &middot; assigned to
+    {{ row['clinician_name'] or 'nobody yet' }}
+    {% if row['clinician_username'] %}({{ row['clinician_username'] }}){% endif %}
+  </div>
+  <div class="entry-text">
+    Most recent flag: {{ row['last_flag_at'] }}<br>
+    Escalation alerts sent: {{ row['alerts_sent'] }}
+    {% if row['alerts_sent'] == 0 %}<span class="flag-chip">no alert delivered</span>{% endif %}
+  </div>
+</div>
+{% else %}
+<p class="muted">No flagged students right now.</p>
+{% endfor %}
+{% endblock %}

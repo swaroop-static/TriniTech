@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Journal &middot; Sike{% endblock %}
+{% block nav %}
+<form method="post" action="/student/consent/withdraw" class="inline-form"
+      data-confirm="Withdraw consent? You will stop being able to write new journal entries until you consent again.">
+  <button type="submit" class="btn btn-ghost small">Withdraw consent</button>
+</form>
+<a href="/student/logout">Log out</a>
+{% endblock %}
+{% block content %}
+<h1>Hi, {{ student['display_name'] }}</h1>
+
+{% if unseen_plan %}
+<div class="flight-plan-banner">
+  <div class="label">Your clinician's Flight plan</div>
+  <p>{{ unseen_plan['plan_text'] }}</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <form method="post" action="/student/journal/entry">
+    <fieldset class="field-group">
+      <legend class="field-label">Choose your companion</legend>
+      <div class="radio-row">
+        {% for key, p in personas.items() %}
+        <label class="radio-pill">
+          <input type="radio" name="persona" value="{{ key }}" {% if loop.first %}checked{% endif %}>
+          {{ p['name'] }} &middot; {{ p['role'] }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="field-group" style="margin-top:16px;">
+      <legend class="field-label">How much do you want back</legend>
+      <div class="radio-row">
+        <label class="radio-pill"><input type="radio" name="intensity" value="listen"> Just listen</label>
+        <label class="radio-pill"><input type="radio" name="intensity" value="gentle" checked> Gentle prompts</label>
+        <label class="radio-pill"><input type="radio" name="intensity" value="talk"> Talk it through</label>
+      </div>
+    </fieldset>
+
+    <label class="field-label" for="entry_text" style="margin-top:16px;">Your entry</label>
+    <textarea id="entry_text" name="entry_text" required placeholder="Write whatever's on your mind..."></textarea>
+
+    <button type="submit" class="btn btn-primary" style="margin-top:14px;">Reflect</button>
+  </form>
+
+  <div class="safety-banner">
+    This is a pilot build. If you're in immediate danger, call 999. Samaritans: 116 123, free, any time.
+  </div>
+</div>
+
+<h2 style="margin-top:32px;">Your entries</h2>
+{% for e in entries %}
+<div class="entry-card {% if e['crisis_flag'] %}flagged{% endif %}">
+  <div class="meta">{{ personas[e['persona']]['name'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}</div>
+  <div class="entry-text">{{ e['entry_text'] }}</div>
+  <div class="reflection">
+    <div class="who">{{ personas[e['persona']]['name'] }} reflects:</div>
+    <div class="txt">{{ e['ai_reflection'] }}</div>
+  </div>
+
+  {% if second_perspective and second_perspective['entry_id'] == e['id'] %}
+  <div class="reflection alt">
+    <div class="who">{{ personas[second_perspective['persona']]['name'] }} adds:</div>
+    <div class="txt">{{ second_perspective['text'] }}</div>
+  </div>
+  {% else %}
+  <form method="post" action="/student/journal/entry/{{ e['id'] }}/another_perspective" class="inline-form">
+    <label class="sr-only" for="another_persona_{{ e['id'] }}">Companion to ask for another perspective</label>
+    <select id="another_persona_{{ e['id'] }}" name="persona">
+      {% for key, p in personas.items() %}
+        {% if key != e['persona'] %}<option value="{{ key }}">{{ p['name'] }}</option>{% endif %}
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-ghost small">Ask for another perspective</button>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted">No entries yet &mdash; write your first one above.</p>
+{% endfor %}
+
+{% if total_pages > 1 %}
+<nav class="pagination" aria-label="Journal entry pages">
+  {% if page < total_pages %}
+  <a class="btn btn-ghost small" href="?page={{ page + 1 }}">&larr; Older</a>
+  {% endif %}
+  <span class="muted small">Page {{ page }} of {{ total_pages }}</span>
+  {% if page > 1 %}
+  <a class="btn btn-ghost small" href="?page={{ page - 1 }}">Newer &rarr;</a>
+  {% endif %}
+</nav>
+{% endif %}
+
+{% if past_plans %}
+<h2 style="margin-top:32px;">Past Flight plans</h2>
+{% for p in past_plans %}
+<div class="entry-card">
+  <div class="meta">{{ p['created_at'] }}</div>
+  <div class="entry-text">{{ p['plan_text'] }}</div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

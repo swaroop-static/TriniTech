@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+# A real, local SMTP server (not a mock) for tests/test_real_smtp_integration.py
+# -- closes the "no real SMTP server to test against" gap noted in README.md.
+aiosmtpd

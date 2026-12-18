@@ -1,0 +1,25 @@
+[Unit]
+Description=Sike pilot build (FastAPI/uvicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=sike
+WorkingDirectory=/opt/sike
+EnvironmentFile=/opt/sike/.env
+# --proxy-headers/--forwarded-allow-ips matter here, not just for logging:
+# without them, request.client.host is always nginx's own IP for every
+# request, which would silently make the per-IP login/rate throttles in
+# app/main.py treat every real visitor as the same client.
+ExecStart=/opt/sike/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+
+# Defense in depth even though the app is already not running as root:
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/sike
+
+[Install]
+WantedBy=multi-user.target

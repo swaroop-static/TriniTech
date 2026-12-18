@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ student['display_name'] }} &middot; Sike{% endblock %}
+{% block nav %}<a href="/clinician/students">All students</a> <a href="/clinician/logout">Log out</a>{% endblock %}
+{% block content %}
+<h1>{{ student['display_name'] }}</h1>
+{% if has_any_crisis_flag %}
+<div class="safety-banner"><strong>Possible distress flagged.</strong> Review the flagged entries (use Older/Newer below if not visible on this page) and follow your clinical escalation process.</div>
+{% endif %}
+
+<div class="card">
+  <div class="label">AI summary {% if needs_regen %}<span class="muted small">(new entries since last summary)</span>{% endif %}</div>
+  {% if summary_text %}
+    <p class="summary-text">{{ summary_text }}</p>
+  {% else %}
+    <p class="muted">No summary generated yet.</p>
+  {% endif %}
+  <form method="post" action="/clinician/students/{{ student['id'] }}/summary/regenerate">
+    <button type="submit" class="btn btn-primary small">
+      {% if summary_text %}Regenerate summary{% else %}Generate summary{% endif %}
+    </button>
+  </form>
+</div>
+
+<div class="card">
+  <form method="post" action="/clinician/students/{{ student['id'] }}/flight_plan">
+    <label class="label" for="plan_text">Send a Flight plan</label>
+    <textarea id="plan_text" name="plan_text" required placeholder="This session's plan for the student..."></textarea>
+    <button type="submit" class="btn btn-primary small" style="margin-top:10px;">Send Flight plan</button>
+  </form>
+</div>
+
+{% if plans %}
+<h2 style="margin-top:28px;">Past Flight plans sent</h2>
+{% for p in plans %}
+<div class="entry-card">
+  <div class="meta">{{ p['created_at'] }}</div>
+  <div class="entry-text">{{ p['plan_text'] }}</div>
+</div>
+{% endfor %}
+{% endif %}
+
+<h2 style="margin-top:28px;">Raw journal entries</h2>
+{% for e in entries %}
+<div class="entry-card {% if e['crisis_flag'] %}flagged{% endif %}">
+  <div class="meta">{{ e['persona'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}
+    {% if e['crisis_flag'] %}<span class="flag-chip">flagged</span>{% endif %}
+  </div>
+  <div class="entry-text">{{ e['entry_text'] }}</div>
+</div>
+{% else %}
+<p class="muted">No entries yet.</p>
+{% endfor %}
+
+{% if total_pages > 1 %}
+<nav class="pagination" aria-label="Journal entry pages">
+  {% if page < total_pages %}
+  <a class="btn btn-ghost small" href="?page={{ page + 1 }}">&larr; Older</a>
+  {% endif %}
+  <span class="muted small">Page {{ page }} of {{ total_pages }}</span>
+  {% if page > 1 %}
+  <a class="btn btn-ghost small" href="?page={{ page - 1 }}">Newer &rarr;</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

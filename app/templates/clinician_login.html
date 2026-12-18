@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Clinician login &middot; Sike{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Clinician login</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/clinician/login">
+    <label class="field-label" for="username">Username</label>
+    <input type="text" id="username" name="username" required autofocus>
+    <label class="field-label" style="margin-top:12px;" for="password">Password</label>
+    <input type="password" id="password" name="password" required>
+    <button type="submit" class="btn btn-primary" style="margin-top:16px;">Log in</button>
+  </form>
+  <p class="muted small" style="margin-top:16px;">Seeded demo accounts: see README.md.</p>
+</div>
+{% endblock %}

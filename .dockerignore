@@ -1,0 +1,12 @@
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+app.db
+app.db-wal
+app.db-shm
+server_test.log
+.dev_data_key
+tests
+.env
+.git

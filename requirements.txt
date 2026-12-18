@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+itsdangerous
+anthropic
+cryptography
+python-dotenv
+authlib
+httpx
+# zoneinfo (stdlib) has no bundled IANA database on Windows -- this is the
+# package Python's own docs point to for that. A no-op on Linux/macOS, which
+# already have a system tzdata.
+tzdata

@@ -1,0 +1,272 @@
+import os
+import re
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import anthropic
+
+from . import db
+
+MODEL = "claude-sonnet-5-5"
+
+# A cost guardrail, not a quality one: a pilot with a real API key and no cap
+# has no limit on what one runaway script, bug, or abusive user could spend.
+# Generous on purpose (500/day comfortably covers normal pilot-scale use) --
+# this exists to catch a runaway, not to ration normal usage. Rolling 24h
+# window, not calendar-day, so it isn't trivially reset by waiting for
+# midnight UTC.
+_AI_DAILY_CALL_CAP = int(os.environ.get("SIKE_AI_DAILY_CALL_CAP", "500"))
+
+
+def _budget_exceeded() -> bool:
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    conn = db.get_conn()
+    count = conn.execute("SELECT COUNT(*) FROM ai_usage_log WHERE at > ?", (cutoff,)).fetchone()[0]
+    conn.close()
+    return count >= _AI_DAILY_CALL_CAP
+
+
+def _record_ai_call(kind: str) -> None:
+    conn = db.get_conn()
+    conn.execute(
+        "INSERT INTO ai_usage_log (id, kind, at) VALUES (?, ?, ?)",
+        (str(uuid.uuid4()), kind, datetime.now(timezone.utc).isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+# A transient network blip or a 429/5xx shouldn't surface as "AI unavailable"
+# on the first try -- retry a few times with backoff before giving up. Only
+# retries errors the SDK itself marks as retryable in nature (rate limit,
+# connection, server-side); a bad API key or a 400 fails immediately.
+_RETRYABLE = (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError)
+_MAX_RETRIES = 3
+_BACKOFF_BASE_SECONDS = 1.5
+
+
+def _create_with_retry(client: anthropic.Anthropic, **kwargs):
+    last_exc = None
+    for attempt in range(_MAX_RETRIES):
+        try:
+            return client.messages.create(**kwargs)
+        except _RETRYABLE as exc:
+            last_exc = exc
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(_BACKOFF_BASE_SECONDS * (2 ** attempt))
+    raise last_exc
+
+PERSONAS = {
+    "admiral": {
+        "name": "Admiral",
+        "role": "the older mentor",
+        "voice": (
+            "Steady, direct, and warm underneath it. Draws on experience rather than "
+            "theory. Comfortable with a long pause and with asking the question the "
+            "person is avoiding. Speaks plainly, never clinically."
+        ),
+    },
+    "comma": {
+        "name": "Comma",
+        "role": "the friend your age",
+        "voice": (
+            "Informal and warm, like texting a close friend. A pause to stop and "
+            "breathe before anything else. Happy to just sit with a feeling before "
+            "trying to do anything with it. Uses casual, everyday language."
+        ),
+    },
+    "skipper": {
+        "name": "Skipper",
+        "role": "the playful one",
+        "voice": (
+            "Light on its feet, quick with the absurd or funny angle on a bad day, "
+            "upbeat without being dismissive. Never makes light of how the person "
+            "actually feels, even while being playful about the situation."
+        ),
+    },
+}
+
+INTENSITY_INSTRUCTIONS = {
+    "listen": (
+        'The person chose "Just listen." Mostly reflect back what you heard, briefly, '
+        "so they feel heard. Do not push advice or ask more than one very soft "
+        "question, if any."
+    ),
+    "gentle": (
+        'The person chose "Gentle prompts." Offer one gentle, open question or soft '
+        "observation that helps them notice something more, without pushing."
+    ),
+    "talk": (
+        'The person chose "Talk it through." Engage more actively: ask a real '
+        "follow-up question or offer a thought that helps them work through it, like "
+        "a good back-and-forth conversation."
+    ),
+}
+
+# Kept verbatim from the original reference demo (sike-demo-index.html).
+CRISIS_WORDS = [
+    "suicide", "kill myself", "end my life", "ending my life", "self-harm",
+    "self harm", "hurt myself", "hurting myself", "want to die", "wanted to die",
+    "don't want to be alive", "dont want to be alive", "no reason to live",
+    "can't go on", "cant go on", "overdose", "harm myself",
+]
+
+# Ported from the Node build's src/crisis.js (claude_duet's build), which caught
+# phrasings this list missed, and handles curly apostrophes real users actually type.
+_EXTRA_CRISIS_PHRASES = [
+    "suicidal", "kill my self", "killing myself", "end it all", "ending it all",
+    "take my own life", "taking my own life", "better off dead", "better off without me",
+    "not worth living", "no point living", "no point in living", "wish i was dead",
+    "wish i were dead", "want to be dead", "don't want to live", "dont want to live",
+    "do not want to live", "do not want to be alive", "cut myself", "cutting myself",
+    "cutting again", "self harming", "self-harming", "harming myself", "overdosed",
+    "can't do this anymore", "cant do this anymore", "goodbye forever",
+    "want to disappear forever",
+]
+
+_CRISIS_PHRASES = list(dict.fromkeys(CRISIS_WORDS + _EXTRA_CRISIS_PHRASES))
+
+_APOSTROPHE_RE = re.compile("[‘’ʼ`´]")
+_DASH_RE = re.compile("[‐-―]")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _normalise(text: str) -> str:
+    text = (text or "").lower()
+    text = _APOSTROPHE_RE.sub("'", text)
+    text = _DASH_RE.sub("-", text)
+    return _WHITESPACE_RE.sub(" ", text)
+
+
+def _compile_phrase(phrase: str) -> re.Pattern:
+    escaped = re.escape(phrase)
+    return re.compile(rf"(^|[^a-z]){escaped}($|[^a-z])")
+
+
+_CRISIS_PATTERNS = [(phrase, _compile_phrase(phrase)) for phrase in _CRISIS_PHRASES]
+
+
+def crisis_matches(text: str) -> list[str]:
+    normalised = _normalise(text)
+    return [phrase for phrase, pattern in _CRISIS_PATTERNS if pattern.search(normalised)]
+
+
+def looks_crisis(text: str) -> bool:
+    return len(crisis_matches(text)) > 0
+
+
+def _client() -> anthropic.Anthropic | None:
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        return None
+    return anthropic.Anthropic(api_key=key)
+
+
+def reflect_on_entry(persona_key: str, intensity_key: str, entry_text: str, crisis: bool) -> str:
+    client = _client()
+    if client is None:
+        return (
+            "[AI unavailable: set ANTHROPIC_API_KEY in your .env to enable real "
+            "reflections. This entry has been saved.]"
+        )
+    if _budget_exceeded():
+        # The entry is still saved and still crisis-flagged either way (that
+        # logic never touches the AI) -- only the reflection text degrades.
+        return (
+            f"[AI daily usage cap reached (SIKE_AI_DAILY_CALL_CAP={_AI_DAILY_CALL_CAP}). "
+            "This entry has been saved; reflections will resume once usage drops.]"
+        )
+
+    persona = PERSONAS[persona_key]
+    crisis_rule = (
+        "This entry may show signs of real distress or risk. Respond with extra "
+        "warmth and calm, in character. Do not attempt therapy. Naturally and gently "
+        "encourage them to reach out to a real person right now (a trusted person, "
+        "their clinician, or a crisis line), without sounding like a script or a "
+        "disclaimer."
+        if crisis
+        else "If asked directly whether you're an AI, say yes plainly; otherwise just stay in character."
+    )
+
+    prompt = "\n".join([
+        f'You are "{persona["name"]}", an AI journaling companion inside a mental-health '
+        f'app called Sike, playing the role of {persona["role"]}.',
+        f'Voice: {persona["voice"]}',
+        "Rules:",
+        "- Reply in 3 to 6 short sentences, warm and specific to what they wrote. Never "
+        "sound clinical or like a form letter.",
+        "- You support real talk therapy; you are not a therapist, you never diagnose, "
+        "and you never claim to be human.",
+        f"- {INTENSITY_INSTRUCTIONS[intensity_key]}",
+        "- You may gently offer one reframe of an unhelpful THOUGHT in your own voice, "
+        "only if it fits naturally. Never reframe or minimise a FEELING itself.",
+        f"- {crisis_rule}",
+        "Reply with only your in-character response to the entry below. No preamble, "
+        "no quotation marks, no stage directions.",
+        "",
+        "Journal entry:",
+        '"""',
+        entry_text,
+        '"""',
+    ])
+
+    message = _create_with_retry(
+        client, model=MODEL, max_tokens=400, messages=[{"role": "user", "content": prompt}],
+    )
+    _record_ai_call("reflection")
+    return "".join(block.text for block in message.content if block.type == "text").strip()
+
+
+def summarize_entries(entries: list[dict]) -> tuple[str, bool]:
+    """entries: list of {persona, intensity, entry_text, created_at, crisis_flag}.
+    Returns (summary_text, any_crisis_flagged)."""
+    client = _client()
+    any_crisis = any(e["crisis_flag"] for e in entries)
+
+    if client is None:
+        placeholder = (
+            "[AI unavailable: set ANTHROPIC_API_KEY in your .env to enable real "
+            "summaries.]"
+        )
+        return placeholder, any_crisis
+
+    if _budget_exceeded():
+        placeholder = (
+            f"[AI daily usage cap reached (SIKE_AI_DAILY_CALL_CAP={_AI_DAILY_CALL_CAP}). "
+            "Summaries will resume once usage drops. The possible-distress flag below, "
+            "if any, is unaffected -- it's computed from saved entries, not the AI.]"
+        )
+        return placeholder, any_crisis
+
+    if not entries:
+        return "No new journal entries since your last visit.", False
+
+    entries_block = "\n\n".join(
+        f"- [{e['created_at']}] (companion: {e['persona']}, intensity: {e['intensity']}"
+        f"{', FLAGGED as possible distress' if e['crisis_flag'] else ''})\n{e['entry_text']}"
+        for e in entries
+    )
+
+    prompt = "\n".join([
+        "You are preparing a short pre-session note for a counsellor, based on one "
+        "client's journal entries since their last session.",
+        "Write roughly 100-150 words, professional and compassionate. Cover:",
+        "- Key themes or topics across the entries.",
+        "- Any shift in mood or tone over time.",
+        "- Anything that reads as needing attention or follow-up.",
+        "- One or two suggested discussion points for the upcoming session.",
+        "",
+        "Hard rules: never diagnose. Never invent detail not present in the entries. "
+        "If any entry is flagged as possible distress, say so explicitly in the FIRST "
+        "sentence, plainly, before anything else.",
+        "",
+        "Journal entries:",
+        entries_block,
+    ])
+
+    message = _create_with_retry(
+        client, model=MODEL, max_tokens=400, messages=[{"role": "user", "content": prompt}],
+    )
+    _record_ai_call("summary")
+    text = "".join(block.text for block in message.content if block.type == "text").strip()
+    return text, any_crisis

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Consent &middot; Sike{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Before you start journaling</h1>
+  <ul class="consent-list">
+    <li>You write to an AI companion of your choosing. Your entry is sent to Anthropic
+      (the company behind the AI) to generate a reflection{% if tell_about_summaries %}, and may
+      also be used to generate a clinician summary{% endif %}.</li>
+    <li>{% if tell_about_summaries %}With your consent here, your assigned clinician will see a
+      short AI-written summary of your entries before each session &mdash; not the raw entries,
+      unless they choose to read further.{% else %}With your consent here, your assigned
+      clinician can read your journal entries.{% endif %}</li>
+    <li><strong>The university cannot read your journal, under any circumstance.</strong>
+      It is shared only with you, your assigned clinician, and the AI service above.</li>
+    <li>Your clinician may send you a short plan ("Flight plan") after a session, which
+      you'll see the next time you open your journal.</li>
+  </ul>
+  <form method="post" action="/student/consent">
+    <button type="submit" class="btn btn-primary">I understand, continue</button>
+  </form>
+</div>
+{% endblock %}

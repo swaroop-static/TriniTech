@@ -1,0 +1,19 @@
+# Runs the pytest suite on every push/PR. Written now, but inert until this
+# repo actually has a git remote on GitHub -- there is no git repository
+# here yet (see README.md), so nothing runs this until that changes.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest tests/ -v

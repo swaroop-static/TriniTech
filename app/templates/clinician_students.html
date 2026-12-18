@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Your students &middot; Sike{% endblock %}
+{% block nav %}<a href="/clinician/usage">Usage</a> <a href="/clinician/logout">Log out</a>{% endblock %}
+{% block content %}
+<h1>Your students</h1>
+{% for row in rows %}
+<a class="student-row {% if row['has_crisis_flag'] %}flagged{% endif %}" href="/clinician/students/{{ row['student']['id'] }}">
+  <span class="name">{{ row['student']['display_name'] }}</span>
+  <span class="muted">
+    {% if row['has_crisis_flag'] %}<span class="flag-chip">flagged</span>{% endif %}
+    last entry: {{ row['last_entry_at'] or 'none yet' }}
+  </span>
+</a>
+{% else %}
+<p class="muted">No students assigned to you yet.</p>
+{% endfor %}
+
+{% if unshared_flagged %}
+<h2 style="margin-top:28px;">Not sharing, but flagged</h2>
+<p class="muted small">These students have turned sharing off. You can't read their entries, but
+  a crisis-keyword match was recorded in at least one entry from while they were sharing.</p>
+{% for u in unshared_flagged %}
+<div class="student-row flagged">
+  <span class="name">{{ u['display_name'] }}</span>
+  <span class="muted">
+    <span class="flag-chip">{{ u['flagged_count'] }} flagged</span>
+    last flag: {{ u['latest_flag_at'] }}
+  </span>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

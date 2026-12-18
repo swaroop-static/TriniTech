@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Usage &middot; Sike{% endblock %}
+{% block nav %}
+{% if request.session.get('clinician_role') == 'supervisor' %}
+<a href="/supervisor/flags">Flags</a> <a href="/clinician/logout">Log out</a>
+{% else %}
+<a href="/clinician/students">Your students</a> <a href="/clinician/logout">Log out</a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<h1>Usage, last 30 days</h1>
+<p class="muted">Scope: {{ scope }}.</p>
+
+<div class="card">
+  <div class="label">Students</div>
+  <p style="font-size:28px; margin:4px 0;">{{ stats['total_students'] }}</p>
+</div>
+
+<div class="card">
+  <div class="label">Journal entries (all time)</div>
+  <p style="font-size:28px; margin:4px 0;">{{ stats['total_entries'] }}</p>
+</div>
+
+<div class="card">
+  <div class="label">Journal entries (last 30 days)</div>
+  <p style="font-size:28px; margin:4px 0;">{{ stats['entries_30d'] }}</p>
+</div>
+
+<div class="card">
+  <div class="label">Active students (entry in last 7 days)</div>
+  <p style="font-size:28px; margin:4px 0;">{{ stats['active_students_7d'] }}</p>
+</div>
+
+<div class="card">
+  <div class="label">Possible-distress flags (last 30 days)</div>
+  <p style="font-size:28px; margin:4px 0;">{{ stats['crisis_flags_30d'] }}</p>
+</div>
+{% endblock %}
