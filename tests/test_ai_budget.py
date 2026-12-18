@@ -51,6 +51,20 @@ def test_reflect_on_entry_includes_prior_entries_in_prompt(monkeypatch):
     assert "2026-01-01" in captured["prompt"]
 
 
+def test_reflect_on_entry_always_includes_honesty_rule(monkeypatch):
+    # Regression: an earlier edit moved this into the *else* branch of the
+    # crisis/non-crisis split, so a crisis-flagged entry -- exactly where a
+    # distressed student is most likely to ask "are you real?" -- got no
+    # honesty instruction at all. Must hold for both branches.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-not-actually-called")
+    for crisis in (True, False):
+        captured = {}
+        monkeypatch.setattr(ai, "_complete", lambda prompt, max_tokens: captured.setdefault("prompt", prompt) or "ok")
+        ai.reflect_on_entry("admiral", "listen", "some entry", crisis)
+        assert "never claim to be human" in captured["prompt"]
+        assert "say yes plainly" in captured["prompt"]
+
+
 def test_reflect_on_entry_with_no_prior_entries_omits_memory_block(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-not-actually-called")
     captured = {}

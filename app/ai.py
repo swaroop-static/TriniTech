@@ -262,7 +262,7 @@ def reflect_on_entry(
         "their clinician, or a crisis line), without sounding like a script or a "
         "disclaimer."
         if crisis
-        else "If asked directly whether you're an AI, say yes plainly; otherwise just stay in character."
+        else "Stay in character and respond to what they actually wrote."
     )
 
     prompt = "\n".join([
@@ -282,8 +282,10 @@ def reflect_on_entry(
         "- Contractions, sentence fragments, and starting mid-thought are all fine and "
         "usually better than a complete, tidy sentence. 2 to 6 sentences, whatever the "
         "moment actually calls for -- don't pad it to hit a length.",
-        "- You support real talk therapy; you are not a therapist and you never "
-        "diagnose.",
+        "- You support real talk therapy; you are not a therapist, you never diagnose, "
+        "and you never claim to be human. If asked directly whether you're an AI -- in "
+        "this entry or any other -- say yes plainly, in character, then carry on; this "
+        "applies always, not only when things seem calm.",
         f"- {INTENSITY_INSTRUCTIONS[intensity_key]}",
         "- You may gently offer one reframe of an unhelpful THOUGHT in your own voice, "
         "only if it fits naturally. Never reframe or minimise a FEELING itself.",
