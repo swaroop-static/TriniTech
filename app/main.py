@@ -1,3 +1,4 @@
+import html
 import os
 import uuid
 from contextlib import asynccontextmanager
@@ -286,6 +287,42 @@ def _load_plan(row) -> dict:
     return {**dict(row), "plan_text": crypto.decrypt(row["plan_text"])}
 
 
+def _mood_trend_svg(moods: list[dict]) -> str | None:
+    """A small inline sparkline (oldest -> newest) of 1-5 mood ratings.
+    None if there are fewer than 2 points -- a single dot isn't a trend.
+    Not a table/chart with multiple series, so no legend is needed; the
+    text alternative (aria-label) and a per-point <title> stand in for an
+    interactive hover layer, which a glanceable static trend doesn't need."""
+    if len(moods) < 2:
+        return None
+    width, height, pad = 220, 40, 6
+    n = len(moods)
+    xs = [pad + i * (width - 2 * pad) / (n - 1) for i in range(n)]
+    ys = [height - pad - (m["mood"] - 1) / 4 * (height - 2 * pad) for m in moods]
+    points_attr = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+    circles = "".join(
+        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="var(--accent)">'
+        f'<title>{html.escape(m["created_at"][:10])} &middot; mood {m["mood"]}/5</title></circle>'
+        for x, y, m in zip(xs, ys, moods)
+    )
+    values_text = ", ".join(str(m["mood"]) for m in moods)
+    return (
+        f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
+        f'role="img" aria-label="Mood trend, oldest to newest, scale 1 to 5: {values_text}">'
+        f'<polyline points="{points_attr}" fill="none" stroke="var(--accent)" stroke-width="2" '
+        f'stroke-linecap="round" stroke-linejoin="round"/>{circles}</svg>'
+    )
+
+
+def _mood_points(conn, student_id: str, limit: int = 20) -> list[dict]:
+    rows = conn.execute(
+        """SELECT created_at, mood FROM journal_entries
+           WHERE student_id = ? AND mood IS NOT NULL ORDER BY created_at ASC""",
+        (student_id,),
+    ).fetchall()
+    return [{"created_at": r["created_at"], "mood": r["mood"]} for r in rows][-limit:]
+
+
 def _recent_entries_for_memory(conn, student_id: str, before_created_at: str, limit: int = 2) -> list[dict]:
     """Up to `limit` of this student's own entries strictly before
     before_created_at, for the AI reflection's light callback continuity.
@@ -343,6 +380,7 @@ def _render_student_journal(request: Request, student, second_perspective=None, 
     student_id = student["id"]
     conn = db.get_conn()
     entries, page, total_pages = _paged_entries(conn, student_id, page)
+    mood_svg = _mood_trend_svg(_mood_points(conn, student_id))
 
     latest_plan = conn.execute(
         "SELECT * FROM flight_plans WHERE student_id = ? ORDER BY created_at DESC LIMIT 1",
@@ -372,6 +410,7 @@ def _render_student_journal(request: Request, student, second_perspective=None, 
         "past_plans": past_plans,
         "personas": ai.PERSONAS,
         "second_perspective": second_perspective,
+        "mood_svg": mood_svg,
     })
 
 
@@ -402,11 +441,20 @@ def student_journal_entry(
     persona: str = Form(...),
     intensity: str = Form(...),
     entry_text: str = Form(...),
+    mood: str = Form(None),
 ):
     redirect = auth.require_student(request)
     if redirect:
         return redirect
     student_id = auth.current_student_id(request)
+
+    # Optional 1-5 mood rating. Anything else typed/forged (blank, out of
+    # range, non-numeric) is silently treated as "skipped" rather than
+    # rejecting the whole entry -- a student's journal entry is never lost
+    # over a malformed mood value.
+    mood_value = None
+    if mood and mood.strip().isdigit() and 1 <= int(mood.strip()) <= 5:
+        mood_value = int(mood.strip())
 
     throttle_key = f"journal_entry:{student_id}"
     # Cheap early exit if already well over the cap -- the real enforcement
@@ -446,9 +494,9 @@ def student_journal_entry(
     # name, Anthropic outage) must never lose a student's journal entry.
     conn.execute(
         """INSERT INTO journal_entries
-           (id, student_id, persona, intensity, entry_text, ai_reflection, crisis_flag, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (entry_id, student_id, persona, intensity, crypto.encrypt(entry_text), None, int(crisis), created_at),
+           (id, student_id, persona, intensity, entry_text, ai_reflection, crisis_flag, created_at, mood)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (entry_id, student_id, persona, intensity, crypto.encrypt(entry_text), None, int(crisis), created_at, mood_value),
     )
     conn.commit()
     conn.close()
@@ -700,6 +748,7 @@ def clinician_student_detail(request: Request, student_id: str):
     except ValueError:
         page = 1
     entries, page, total_pages = _paged_entries(conn, student_id, page)
+    mood_svg = _mood_trend_svg(_mood_points(conn, student_id))
 
     # Deliberately a separate query, not entries[0] -- entries is now just
     # the current page, and on page 2+ its first row is not the true latest
@@ -745,6 +794,7 @@ def clinician_student_detail(request: Request, student_id: str):
         "summary_text": summary_text,
         "needs_regen": needs_regen,
         "has_any_crisis_flag": has_any_crisis_flag,
+        "mood_svg": mood_svg,
     })
 
 

@@ -40,6 +40,17 @@
       </div>
     </fieldset>
 
+    <fieldset class="field-group" style="margin-top:16px;">
+      <legend class="field-label">Mood right now (optional)</legend>
+      <div class="radio-row">
+        <label class="radio-pill"><input type="radio" name="mood" value="1"> &#128542; 1</label>
+        <label class="radio-pill"><input type="radio" name="mood" value="2"> &#128533; 2</label>
+        <label class="radio-pill"><input type="radio" name="mood" value="3"> &#128528; 3</label>
+        <label class="radio-pill"><input type="radio" name="mood" value="4"> &#128578; 4</label>
+        <label class="radio-pill"><input type="radio" name="mood" value="5"> &#128512; 5</label>
+      </div>
+    </fieldset>
+
     <label class="field-label" for="entry_text" style="margin-top:16px;">Your entry</label>
     <textarea id="entry_text" name="entry_text" required placeholder="Write whatever's on your mind..."></textarea>
 
@@ -52,9 +63,18 @@
 </div>
 
 <h2 style="margin-top:32px;">Your entries</h2>
+{% if mood_svg %}
+<div class="card mood-trend">
+  <div class="field-label">Mood trend</div>
+  {{ mood_svg | safe }}
+</div>
+{% endif %}
 {% for e in entries %}
 <div class="entry-card {% if e['crisis_flag'] %}flagged{% endif %}">
-  <div class="meta">{{ personas[e['persona']]['name'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}</div>
+  <div class="meta">
+    {{ personas[e['persona']]['name'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}
+    {% if e['mood'] %}&middot; mood {{ e['mood'] }}/5{% endif %}
+  </div>
   <div class="entry-text">{{ e['entry_text'] }}</div>
   <div class="reflection">
     <div class="who">

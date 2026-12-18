@@ -68,6 +68,8 @@ legend.field-label{padding:0;}
 .btn-listen{font-weight:600; padding:3px 10px; font-size:12px;}
 .btn-listen.speaking{background:var(--accent); color:var(--on-accent); border-color:var(--accent);}
 
+.mood-trend svg{display:block; max-width:100%; margin-top:6px;}
+
 .inline-form{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;}
 .inline-form select{width:auto;}
 

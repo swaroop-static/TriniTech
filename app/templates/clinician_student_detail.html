@@ -39,10 +39,18 @@
 {% endfor %}
 {% endif %}
 
+{% if mood_svg %}
+<div class="card mood-trend">
+  <div class="field-label">Mood trend</div>
+  {{ mood_svg | safe }}
+</div>
+{% endif %}
+
 <h2 style="margin-top:28px;">Raw journal entries</h2>
 {% for e in entries %}
 <div class="entry-card {% if e['crisis_flag'] %}flagged{% endif %}">
   <div class="meta">{{ e['persona'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}
+    {% if e['mood'] %}&middot; mood {{ e['mood'] }}/5{% endif %}
     {% if e['crisis_flag'] %}<span class="flag-chip">flagged</span>{% endif %}
   </div>
   <div class="entry-text">{{ e['entry_text'] }}</div>
