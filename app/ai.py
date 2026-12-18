@@ -5,10 +5,16 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import anthropic
+import httpx
 
 from . import db
 
 MODEL = "claude-sonnet-5-5"
+# Free-tier fallback for pilot/demo use when there's no Anthropic budget --
+# same prompts and personas, routed through Groq's OpenAI-compatible API
+# instead. Only used when ANTHROPIC_API_KEY isn't set; see _provider() below.
+GROQ_MODEL = os.environ.get("SIKE_GROQ_MODEL", "llama-3.3-70b-versatile")
+_GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # A cost guardrail, not a quality one: a pilot with a real API key and no cap
 # has no limit on what one runaway script, bug, or abusive user could spend.
@@ -41,6 +47,7 @@ def _record_ai_call(kind: str) -> None:
 # retries errors the SDK itself marks as retryable in nature (rate limit,
 # connection, server-side); a bad API key or a 400 fails immediately.
 _RETRYABLE = (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError)
+_GROQ_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 3
 _BACKOFF_BASE_SECONDS = 1.5
 
@@ -54,6 +61,41 @@ def _create_with_retry(client: anthropic.Anthropic, **kwargs):
             last_exc = exc
             if attempt < _MAX_RETRIES - 1:
                 time.sleep(_BACKOFF_BASE_SECONDS * (2 ** attempt))
+    raise last_exc
+
+
+def _groq_complete_with_retry(prompt: str, max_tokens: int) -> str:
+    last_exc = None
+    for attempt in range(_MAX_RETRIES):
+        try:
+            resp = httpx.post(
+                _GROQ_URL,
+                headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
+                json={
+                    "model": GROQ_MODEL,
+                    "max_tokens": max_tokens,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=30.0,
+            )
+        except httpx.TransportError as exc:
+            # Network-level failure (connection/timeout) -- always worth retrying.
+            last_exc = exc
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(_BACKOFF_BASE_SECONDS * (2 ** attempt))
+            continue
+
+        if resp.status_code < 400:
+            return resp.json()["choices"][0]["message"]["content"].strip()
+        if resp.status_code not in _GROQ_RETRYABLE_STATUS:
+            # A bad key or a malformed request -- same as the Anthropic path,
+            # fail immediately rather than retrying something that can't succeed.
+            resp.raise_for_status()
+        last_exc = httpx.HTTPStatusError(
+            f"retryable status {resp.status_code}", request=resp.request, response=resp,
+        )
+        if attempt < _MAX_RETRIES - 1:
+            time.sleep(_BACKOFF_BASE_SECONDS * (2 ** attempt))
     raise last_exc
 
 PERSONAS = {
@@ -155,19 +197,33 @@ def looks_crisis(text: str) -> bool:
     return len(crisis_matches(text)) > 0
 
 
-def _client() -> anthropic.Anthropic | None:
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        return None
-    return anthropic.Anthropic(api_key=key)
+def _provider() -> str | None:
+    """Which backend to call, if any. ANTHROPIC_API_KEY wins if both are set,
+    so a real deployment that has one never silently drifts onto the Groq
+    free-tier fallback; GROQ_API_KEY alone is the free-but-rate-limited path
+    for pilot/demo use when there's no Anthropic budget."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if os.environ.get("GROQ_API_KEY"):
+        return "groq"
+    return None
+
+
+def _complete(prompt: str, max_tokens: int) -> str:
+    if _provider() == "anthropic":
+        client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+        message = _create_with_retry(
+            client, model=MODEL, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}],
+        )
+        return "".join(block.text for block in message.content if block.type == "text").strip()
+    return _groq_complete_with_retry(prompt, max_tokens)
 
 
 def reflect_on_entry(persona_key: str, intensity_key: str, entry_text: str, crisis: bool) -> str:
-    client = _client()
-    if client is None:
+    if _provider() is None:
         return (
-            "[AI unavailable: set ANTHROPIC_API_KEY in your .env to enable real "
-            "reflections. This entry has been saved.]"
+            "[AI unavailable: set ANTHROPIC_API_KEY (or GROQ_API_KEY for a free-tier "
+            "fallback) in your .env to enable real reflections. This entry has been saved.]"
         )
     if _budget_exceeded():
         # The entry is still saved and still crisis-flagged either way (that
@@ -210,23 +266,20 @@ def reflect_on_entry(persona_key: str, intensity_key: str, entry_text: str, cris
         '"""',
     ])
 
-    message = _create_with_retry(
-        client, model=MODEL, max_tokens=400, messages=[{"role": "user", "content": prompt}],
-    )
+    text = _complete(prompt, max_tokens=400)
     _record_ai_call("reflection")
-    return "".join(block.text for block in message.content if block.type == "text").strip()
+    return text
 
 
 def summarize_entries(entries: list[dict]) -> tuple[str, bool]:
     """entries: list of {persona, intensity, entry_text, created_at, crisis_flag}.
     Returns (summary_text, any_crisis_flagged)."""
-    client = _client()
     any_crisis = any(e["crisis_flag"] for e in entries)
 
-    if client is None:
+    if _provider() is None:
         placeholder = (
-            "[AI unavailable: set ANTHROPIC_API_KEY in your .env to enable real "
-            "summaries.]"
+            "[AI unavailable: set ANTHROPIC_API_KEY (or GROQ_API_KEY for a free-tier "
+            "fallback) in your .env to enable real summaries.]"
         )
         return placeholder, any_crisis
 
@@ -264,9 +317,6 @@ def summarize_entries(entries: list[dict]) -> tuple[str, bool]:
         entries_block,
     ])
 
-    message = _create_with_retry(
-        client, model=MODEL, max_tokens=400, messages=[{"role": "user", "content": prompt}],
-    )
+    text = _complete(prompt, max_tokens=400)
     _record_ai_call("summary")
-    text = "".join(block.text for block in message.content if block.type == "text").strip()
     return text, any_crisis
