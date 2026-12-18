@@ -57,14 +57,26 @@
   <div class="meta">{{ personas[e['persona']]['name'] }} &middot; {{ e['intensity'] }} &middot; {{ e['created_at'] }}</div>
   <div class="entry-text">{{ e['entry_text'] }}</div>
   <div class="reflection">
-    <div class="who">{{ personas[e['persona']]['name'] }} reflects:</div>
-    <div class="txt">{{ e['ai_reflection'] }}</div>
+    <div class="who">
+      {{ personas[e['persona']]['name'] }} reflects:
+      {% if not e['ai_reflection'].startswith('[AI') %}
+      <button type="button" class="btn btn-ghost small btn-listen" aria-pressed="false"
+              data-target-id="reflection-{{ e['id'] }}" data-persona="{{ e['persona'] }}">&#128266; Listen</button>
+      {% endif %}
+    </div>
+    <div class="txt" id="reflection-{{ e['id'] }}">{{ e['ai_reflection'] }}</div>
   </div>
 
   {% if second_perspective and second_perspective['entry_id'] == e['id'] %}
   <div class="reflection alt">
-    <div class="who">{{ personas[second_perspective['persona']]['name'] }} adds:</div>
-    <div class="txt">{{ second_perspective['text'] }}</div>
+    <div class="who">
+      {{ personas[second_perspective['persona']]['name'] }} adds:
+      {% if not second_perspective['text'].startswith('[AI') %}
+      <button type="button" class="btn btn-ghost small btn-listen" aria-pressed="false"
+              data-target-id="reflection-alt-{{ e['id'] }}" data-persona="{{ second_perspective['persona'] }}">&#128266; Listen</button>
+      {% endif %}
+    </div>
+    <div class="txt" id="reflection-alt-{{ e['id'] }}">{{ second_perspective['text'] }}</div>
   </div>
   {% else %}
   <form method="post" action="/student/journal/entry/{{ e['id'] }}/another_perspective" class="inline-form">
@@ -104,3 +116,4 @@
 {% endfor %}
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="/static/voice.js" defer></script>{% endblock %}

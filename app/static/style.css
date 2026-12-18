@@ -61,9 +61,12 @@ legend.field-label{padding:0;}
 .flag-chip{background:var(--warn); color:white; border-radius:999px; padding:2px 8px; font-size:11px; font-weight:700; margin-left:6px;}
 
 .reflection{margin-top:12px; padding-top:12px; border-top:1px dashed var(--line);}
-.reflection .who{font-weight:700; font-size:13px; margin-bottom:4px;}
+.reflection .who{font-weight:700; font-size:13px; margin-bottom:4px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
 .reflection .txt{white-space:pre-wrap; font-size:14.5px;}
 .reflection.alt{border-top:none; margin-top:8px;}
+
+.btn-listen{font-weight:600; padding:3px 10px; font-size:12px;}
+.btn-listen.speaking{background:var(--accent); color:var(--on-accent); border-color:var(--accent);}
 
 .inline-form{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;}
 .inline-form select{width:auto;}
